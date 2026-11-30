@@ -1,0 +1,6 @@
+id: heibox-publisher
+name: 小黑盒社区
+version: 0.1.0
+mainClass: top.colter.dynamic.heibox.HeiboxPublisherPlugin
+apiVersion: 5.0.0
+description: 订阅小黑盒社区新帖，支持扫码登录和链接解析。

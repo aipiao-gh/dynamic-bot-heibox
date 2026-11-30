@@ -1,0 +1,10 @@
+2026-11-30 15:13:32.036 INFO  [main] t.c.d.repository.PersistenceManager - 数据库结构已对齐：statements=1
+2026-11-30 15:13:32.072 INFO  [main] t.c.d.repository.PersistenceManager - 数据库迁移已完成：id=publisher-official-to-avatar-badge-key，description=迁移 publisher.official 到 publisher.avatar_badge_key
+2026-11-30 15:13:32.073 INFO  [main] t.c.d.repository.PersistenceManager - 数据库迁移已完成：id=publisher-live-status-one-row-per-publisher，description=直播状态按发布者保留单条当前快照
+2026-11-30 15:13:32.074 INFO  [main] t.c.d.repository.PersistenceManager - 数据库迁移已完成：id=dynamic-filter-rule-action-and-element-condition，description=动态过滤规则迁移为黑白名单动作和内容元素条件
+2026-11-30 15:13:32.079 INFO  [main] t.c.d.repository.PersistenceManager - 数据库迁移已完成：id=dynamic-filter-rule-text-match-condition，description=动态过滤文本条件迁移为统一文本匹配条件
+2026-11-30 15:13:32.080 INFO  [main] t.c.d.repository.PersistenceManager - 数据库迁移已完成：id=message-sink-receipt-recallable，description=消息发送回执记录是否支持撤回
+2026-11-30 15:13:32.080 INFO  [main] t.c.d.repository.PersistenceManager - 数据库迁移已完成：id=message-delivery-outbound-metadata，description=消息投递记录补充出站分类、可见性和临时保留字段
+2026-11-30 15:13:32.080 INFO  [main] t.c.d.repository.PersistenceManager - 数据库迁移已完成：id=message-delivery-target-name，description=消息投递记录补充目标名称快照
+2026-11-30 15:13:32.081 INFO  [main] t.c.d.repository.PersistenceManager - 数据库迁移已完成：id=subscriber-state-delivery-paused，description=消息目标状态拆分为投递暂停和屏蔽
+2026-11-30 15:13:32.099 INFO  [main] t.c.d.repository.PersistenceManager - 数据库结构已对齐：statements=51
