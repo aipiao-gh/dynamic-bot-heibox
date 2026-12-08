@@ -4,6 +4,7 @@ import org.junit.jupiter.api.io.TempDir
 import top.colter.dynamic.core.data.DynamicContentNodeEmoji
 import top.colter.dynamic.core.data.DynamicContentNodeText
 import top.colter.dynamic.core.data.DynamicPayload
+import top.colter.dynamic.core.data.ImageGridBlock
 import top.colter.dynamic.core.data.MediaKind
 import top.colter.dynamic.core.data.TextBlock
 import java.net.URI
@@ -14,6 +15,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class HeiboxEmojisTest {
@@ -49,5 +51,33 @@ class HeiboxEmojisTest {
         val body = assertIs<TextBlock>(assertIs<DynamicPayload>(update.payload).blocks.single()).content
         assertEquals(listOf("前面", "[cube_哭泣]", "[heygirl_11]", "后面"), body.nodes.map { it.text })
         assertEquals(2, body.nodes.filterIsInstance<DynamicContentNodeEmoji>().size)
+    }
+
+    @Test
+    fun `share preview draws title and body emojis and discards attachment cache paths`(@TempDir directory: Path) {
+        val link = assertNotNull(parseHeiboxLink("https://www.xiaoheihe.cn/app/bbs/link/aa123"))
+        val detail = unpackResponse(200, """{
+          "status":"ok","result":{"link":{"body":{"link_id":123,"title":"电阻蜘蛛[cube_喜欢]","user":{"userid":4},
+            "text":[{"text":"<p>最完美的小蜘蛛[cube_喜欢]</p><p>电阻很大[cube_流口水]</p>"},
+              {"text":"/storage/emulated/0/Android/data/com.max.xiaoheihe/cache/optimizer_output/97da3faaa21021a035535be382584d38535fb759d9be28ef9461bd8c7e5626f03@1280.0x1280.0.jpeg"},
+              {"text":"file:///storage/emulated/0/Android/data/com.max.xiaoheihe/cache/optimizer_output/6594e7e69187cdfc554ee8f5a5d6b3f10e09c36228ba28e7d00bfba8c0b55446@1280.0x1280.0.jpeg"}],
+            "images":["https://imgheybox.max-c.com/spider.png","https://imgheybox.max-c.com/spider2.png"]
+          }}}}
+        """)
+        val update = HeiboxEmojis(directory).apply(parseLinkedPost(detail, link))
+        val payload = assertIs<DynamicPayload>(update.payload)
+        assertNull(payload.title)
+        val title = assertIs<TextBlock>(payload.blocks[0]).content
+        assertEquals(listOf("电阻蜘蛛", "[cube_喜欢]"), title.nodes.map { it.text })
+        val titleEmoji = assertNotNull(assertIs<DynamicContentNodeEmoji>(title.nodes.last()).image)
+        val body = assertIs<TextBlock>(payload.blocks[1]).content
+        assertEquals("最完美的小蜘蛛[cube_喜欢]\n电阻很大[cube_流口水]", body.plainText)
+        val bodyEmojis = body.nodes.filterIsInstance<DynamicContentNodeEmoji>()
+        assertEquals(listOf("[cube_喜欢]", "[cube_流口水]"), bodyEmojis.map { it.text })
+        assertEquals(titleEmoji, bodyEmojis.first().image)
+        val droolEmoji = assertNotNull(bodyEmojis.last().image)
+        val tile = ImageIO.read(Path.of(URI(droolEmoji.uri)).toFile())
+        assertTrue((0 until tile.width).any { x -> (0 until tile.height).any { y -> tile.getRGB(x, y) ushr 24 != 0 } })
+        assertEquals(2, assertIs<ImageGridBlock>(payload.blocks[2]).images.size)
     }
 }

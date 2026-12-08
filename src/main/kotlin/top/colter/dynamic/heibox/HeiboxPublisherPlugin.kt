@@ -128,6 +128,13 @@ public class HeiboxPublisherPlugin : PublisherSourcePlugin, PublisherLookupPlugi
             retryBackoff = 3600.seconds,
             action = ::maintainSession,
         ))
+        context.taskScheduler.start(TaskDefinition(
+            id = EMOJI_TASK,
+            name = "小黑盒表情同步",
+            schedule = TaskSchedule.FixedDelay(86_400.seconds, runImmediately = true),
+            retryBackoff = 3600.seconds,
+            action = emojis::refresh,
+        ))
     }
 
     override suspend fun onStop() {
@@ -135,6 +142,7 @@ public class HeiboxPublisherPlugin : PublisherSourcePlugin, PublisherLookupPlugi
         qrJob.get()?.cancelAndJoin()
         context.taskScheduler.stop(POLL_TASK)
         context.taskScheduler.stop(SESSION_TASK)
+        context.taskScheduler.stop(EMOJI_TASK)
     }
 
     override fun currentConfig(): HeiboxConfig = config
@@ -357,6 +365,7 @@ public class HeiboxPublisherPlugin : PublisherSourcePlugin, PublisherLookupPlugi
     private companion object {
         const val POLL_TASK = "topic-posts"
         const val SESSION_TASK = "restore-session"
+        const val EMOJI_TASK = "sync-emojis"
         const val SESSION_FILE = "session"
 
         fun numberField(

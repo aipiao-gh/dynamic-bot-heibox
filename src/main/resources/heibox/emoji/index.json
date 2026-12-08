@@ -1,6 +1,6 @@
 {
   "cube": {
-    "sprite": "cube-v36",
+    "sprite": "cube-v37",
     "columns": 6,
     "rows": 19,
     "items": {
@@ -557,6 +557,11 @@
       "鬼斩客": {
         "id": "193",
         "column": 2,
+        "row": 18
+      },
+      "流口水": {
+        "id": "194",
+        "column": 3,
         "row": 18
       }
     }

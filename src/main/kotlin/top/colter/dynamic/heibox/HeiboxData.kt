@@ -27,6 +27,12 @@ internal val HEIBOX_EVENT = SourceEventType.DYNAMIC_CREATED
 private val numericId = Regex("[0-9]{1,20}")
 private val profilePath = Regex("/app/user/profile/([0-9]{1,20})/?")
 internal val heiboxPostId = Regex("[A-Za-z0-9_-]{1,80}")
+private val attachmentCachePath = Regex(
+    """(?<![a-z0-9_:/])(?:file://)?/storage/emulated/\d+/Android/data/com\.max\.xiaoheihe/cache/optimizer_output/[a-f0-9]{16,}(?:@[0-9.]+x[0-9.]+)?\.(?:jpe?g|png|webp|gif)(?![a-z0-9_.])""",
+    RegexOption.IGNORE_CASE,
+)
+
+internal fun stripHeiboxAttachmentPaths(text: String): String = attachmentCachePath.replace(text, "")
 
 internal data class HeiboxTopic(val id: String, val name: String, val icon: String) {
     // The host's existing publisher search only lists USER records.
@@ -228,7 +234,8 @@ private fun parsePost(item: JsonObject, pinned: Boolean = item.isPinned()): Heib
         createdAt = seconds,
         title = title,
         author = item.obj("user", "author")?.string("username", "nickname", "name")?.take(80),
-        summary = item.string("description", "summary", "text", "content")?.take(600)?.takeUnless { it == title },
+        summary = item.string("description", "summary", "text", "content")
+            ?.let(::stripHeiboxAttachmentPaths)?.trim()?.take(600)?.takeUnless { it.isBlank() || it == title },
         images = (item.array("imgs", "thumbs", "images", "image_urls") ?: JsonArray(emptyList()))
             .mapNotNull { image -> mediaUrl((image as? JsonObject)?.string("url", "src", "original", "image_url") ?: (image as? JsonPrimitive)?.contentOrNull) }
             .distinct().take(4),

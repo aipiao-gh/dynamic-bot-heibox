@@ -181,7 +181,7 @@ internal class HeiboxApi(
 
 private val absentAuthorMessages = setOf("用户不存在", "该用户不存在", "用户不存在或已注销", "该用户已注销")
 
-private fun newHeiboxHttpClient(cookieManager: CookieManager? = null): HttpClient =
+internal fun newHeiboxHttpClient(cookieManager: CookieManager? = null): HttpClient =
     HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8)).apply {
         cookieManager?.let(::cookieHandler)
     }.build()

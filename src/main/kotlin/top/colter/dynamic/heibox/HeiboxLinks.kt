@@ -111,12 +111,13 @@ internal fun parseLinkedPost(result: JsonObject, parsed: ParsedLink): SourceUpda
         avatar = MediaRef(mediaUrl(user?.string("avatar", "avartar")).orEmpty(), MediaKind.AVATAR),
     )
     val content = HeiboxPreviewContent()
-    content.add(body["text"] ?: body["content"] ?: body["description"])
+    content.add(body["text"] ?: body["content"])
+    if (content.text().isBlank()) content.add(body["description"])
     val title = body.string("title")?.let { HeiboxPreviewContent().apply { addText(it) }.text().take(200) }
     val images = (content.images + listOf("imgs", "thumbs", "images").flatMap { key ->
         (body[key] as? JsonArray)?.mapNotNull { image -> extractHeiboxImage(image) }.orEmpty()
     }).distinct().take(MAX_IMAGES)
-    val text = content.text().ifBlank { body.string("description").orEmpty().take(MAX_BODY_LENGTH) }
+    val text = content.text()
     val blocks = buildList {
         if (text.isNotBlank() && text != title) add(TextBlock(DynamicContent.text(text)))
         if (images.isNotEmpty()) add(ImageGridBlock(images.map { ImageItem(MediaRef(it, MediaKind.IMAGE)) }))
@@ -207,6 +208,6 @@ private class HeiboxPreviewContent {
     }
 
     private fun append(value: String) {
-        buffer.append(value.take(MAX_BODY_LENGTH - buffer.length))
+        buffer.append(stripHeiboxAttachmentPaths(value).take(MAX_BODY_LENGTH - buffer.length))
     }
 }
