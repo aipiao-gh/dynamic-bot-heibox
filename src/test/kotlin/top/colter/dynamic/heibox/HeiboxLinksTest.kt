@@ -52,4 +52,20 @@ class HeiboxLinksTest {
         assertTrue(assertIs<TextBlock>(payload.blocks[0]).content.plainText.contains("一段正文\n下一段"))
         assertEquals(listOf("https://imgheybox.max-c.com/cover.png"), assertIs<ImageGridBlock>(payload.blocks[1]).images.map { it.image.uri })
     }
+
+    @Test
+    fun `skips local android cache paths inside image blocks while keeping image urls`() {
+        val parsed = assertNotNull(parseHeiboxLink("https://www.xiaoheihe.cn/app/bbs/link/2d4b72f6c4a1"))
+        val result = unpackResponse(200, """{
+          "status":"ok","result":{"link":{"body":{
+            "link_id":"2d4b72f6c4a1","title":"测试标题","create_time":1700000000,
+            "user":{"userid":123,"username":"示例作者"},
+            "text":"[{\"text\":\"正文第一行\\n正文第二行\",\"type\":\"text\"},{\"height\":\"1404\",\"text\":\"/data/user/0/com.max.xiaoheihe/cache/1797142557826-1983670255.png\",\"type\":\"img\",\"url\":\"https://imgheybox1.max-c.com/bbs/thumb.png\",\"width\":\"1404\"}]"
+          }}}
+        }""")
+        val update = parseLinkedPost(result, parsed)
+        val payload = assertIs<DynamicPayload>(update.payload)
+        assertEquals("正文第一行\n正文第二行", assertIs<TextBlock>(payload.blocks[0]).content.plainText)
+        assertEquals(listOf("https://imgheybox1.max-c.com/bbs/thumb.png"), assertIs<ImageGridBlock>(payload.blocks[1]).images.map { it.image.uri })
+    }
 }

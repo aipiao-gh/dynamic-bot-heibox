@@ -85,4 +85,16 @@ class HeiboxDataTest {
         assertEquals(listOf("https://imgheybox.max-c.com/1.jpg"), post.images)
         assertEquals(HeiboxPageCursor(1, "next"), page.next)
     }
+
+    @Test
+    fun `strips android internal and external heibox cache paths without affecting normal text`() {
+        val raw = listOf(
+            "保留正文 /data/local/tmp/keep.txt",
+            "/data/user/0/com.max.xiaoheihe/cache/1797142557826-1983670255.png",
+            "file:///data/data/com.max.xiaoheihe/files/upload/img-1.webp",
+            "/storage/emulated/0/Android/data/com.max.xiaoheihe/cache/optimizer_output/97da3faaa21021a0@1280.0x1280.0.jpeg",
+            "/sdcard/Android/media/com.max.xiaoheihe/temp/photo.jpg",
+        ).joinToString("\n")
+        assertEquals("保留正文 /data/local/tmp/keep.txt", stripHeiboxAttachmentPaths(raw).trim())
+    }
 }

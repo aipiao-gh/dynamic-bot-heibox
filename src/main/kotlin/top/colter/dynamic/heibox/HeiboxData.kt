@@ -28,7 +28,7 @@ private val numericId = Regex("[0-9]{1,20}")
 private val profilePath = Regex("/app/user/profile/([0-9]{1,20})/?")
 internal val heiboxPostId = Regex("[A-Za-z0-9_-]{1,80}")
 private val attachmentCachePath = Regex(
-    """(?<![a-z0-9_:/])(?:file://)?/storage/emulated/\d+/Android/data/com\.max\.xiaoheihe/cache/optimizer_output/[a-f0-9]{16,}(?:@[0-9.]+x[0-9.]+)?\.(?:jpe?g|png|webp|gif)(?![a-z0-9_.])""",
+    """(?<![a-z0-9_:/])(?:file://)?(?:/storage/emulated/\d+/Android/(?:data|media)|/sdcard/Android/(?:data|media)|/data/(?:user/\d+|data))/com\.max\.xiaoheihe/[^\s"'<>]+\.(?:jpe?g|png|webp|gif|heic|bmp|mp4)(?![a-z0-9_.])""",
     RegexOption.IGNORE_CASE,
 )
 

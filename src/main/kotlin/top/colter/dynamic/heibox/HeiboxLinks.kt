@@ -150,7 +150,14 @@ private class HeiboxPreviewContent {
         when (node) {
             is JsonArray -> node.take(100).forEach { item ->
                 if (item is JsonObject) {
-                    item.string("text", "html")?.let { addText(it); append("\n") }
+                    val isMediaItem = item.string("type")?.lowercase() in setOf("img", "image", "video")
+                    if (!isMediaItem) {
+                        item.string("text", "html")?.let {
+                            val before = buffer.length
+                            addText(it)
+                            if (buffer.length > before) append("\n")
+                        }
+                    }
                     if (images.size < MAX_IMAGES) extractHeiboxImage(item)?.let(images::add)
                 } else if (item is JsonPrimitive) item.contentOrNull?.let(::addText)
             }
