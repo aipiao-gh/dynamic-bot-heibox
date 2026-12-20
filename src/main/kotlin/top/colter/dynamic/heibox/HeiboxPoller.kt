@@ -1,6 +1,7 @@
 package top.colter.dynamic.heibox
 
 import top.colter.dynamic.core.data.Publisher
+import top.colter.dynamic.core.data.PublisherInfo
 import top.colter.dynamic.core.data.SourceUpdate
 import top.colter.dynamic.core.event.SourceUpdatePublishRequest
 import top.colter.dynamic.core.event.SourceUpdatePublisher
@@ -10,7 +11,7 @@ import java.time.Instant
 internal class HeiboxPoller(
     private val sourceKey: String,
     private val store: SourceStateStore,
-    private val prepareUpdate: (SourceUpdate) -> SourceUpdate = { it },
+    private val prepareUpdate: suspend (HeiboxPost, PublisherInfo) -> SourceUpdate = { post, info -> post.toUpdate(info) },
     private val updatePublisher: SourceUpdatePublisher,
 ) {
     suspend fun poll(publisher: Publisher, maxPages: Int, fetch: suspend (HeiboxPageCursor) -> HeiboxPostPage) {
@@ -41,7 +42,7 @@ internal class HeiboxPoller(
 
         for (post in candidates.values.sortedWith(compareBy(HeiboxPost::createdAt, HeiboxPost::id))) {
             val result = updatePublisher.publish(
-                SourceUpdatePublishRequest(sourcePlugin = sourceKey, update = prepareUpdate(post.toUpdate(publisher.toInfo()))),
+                SourceUpdatePublishRequest(sourcePlugin = sourceKey, update = prepareUpdate(post, publisher.toInfo())),
             )
             if (!result.accepted) throw HeiboxRequestFailed("发布者 ${publisher.name} 的帖子投递未被主程序接收")
             store.markCursorSeen(publisher.id, sourceKey, HEIBOX_EVENT, post.id, post.createdAt)

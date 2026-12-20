@@ -21,9 +21,11 @@ import top.colter.dynamic.core.data.MediaRef
 import top.colter.dynamic.core.data.PlatformCapability
 import top.colter.dynamic.core.data.PlatformDescriptor
 import top.colter.dynamic.core.data.PublisherInfo
+import top.colter.dynamic.core.data.SourceUpdate
 import top.colter.dynamic.core.data.SubscriptionEventKind
 import top.colter.dynamic.core.event.SystemNotificationPublishRequest
 import top.colter.dynamic.core.event.SystemNotificationSeverity
+import top.colter.dynamic.core.link.LinkKinds
 import top.colter.dynamic.core.link.LinkResolution
 import top.colter.dynamic.core.link.LinkResolver
 import top.colter.dynamic.core.link.ParsedLink
@@ -211,10 +213,11 @@ public class HeiboxPublisherPlugin : PublisherSourcePlugin, PublisherLookupPlugi
         if (publisher == null) {
             PublisherLatestUpdateResult.Empty("未找到该小黑盒发布者，请使用个人主页、UID 或 topic:板块ID")
         } else {
-            val posts = publisherPosts(publisher.externalId, HeiboxPageCursor(), connectedSession()).posts
+            val activeSession = connectedSession()
+            val posts = publisherPosts(publisher.externalId, HeiboxPageCursor(), activeSession).posts
             val latest = posts.maxByOrNull { it.createdAt }
             if (latest == null) PublisherLatestUpdateResult.Empty("小黑盒发布者暂无公开帖子")
-            else PublisherLatestUpdateResult.Found(emojis.apply(latest.toUpdate(publisher)))
+            else PublisherLatestUpdateResult.Found(preparePostUpdate(latest, publisher, activeSession))
         }
     } catch (error: HeiboxRequestFailed) {
         PublisherLatestUpdateResult.Failed(error.message.orEmpty())
@@ -334,15 +337,35 @@ public class HeiboxPublisherPlugin : PublisherSourcePlugin, PublisherLookupPlugi
         return api.authorPosts(id, page, session)
     }
 
+    private suspend fun preparePostUpdate(post: HeiboxPost, publisher: PublisherInfo, session: HeiboxSession?): SourceUpdate {
+        val base = post.toUpdate(publisher)
+        val detailId = post.shareUrl?.let(::parseHeiboxLink)?.takeIf { it.kind == LinkKinds.DYNAMIC }?.targetId
+        val articlePayload = if (detailId != null) {
+            try {
+                parseArticlePayloadFromDetail(api.postDetail(detailId, session), authorPrefix = post.author?.let { "作者 $it" })
+            } catch (_: HeiboxRequestFailed) {
+                null
+            } catch (_: HeiboxLoginRequired) {
+                null
+            }
+        } else null
+        return emojis.apply(if (articlePayload != null) base.copy(payload = articlePayload) else base)
+    }
+
     private suspend fun pollPublishers() {
         if (!config.pollingEnabled) return
-        val poller = HeiboxPoller(context.pluginId, context.sourceStateStore, emojis::apply, context.sourceUpdatePublisher)
         val sources = context.subscriptionQueryService.findActivePublishersWithSubscribersBySourcePlatform(platformId.value)
         val errors = mutableListOf<String>()
         var checkedSession = false
         for (source in sources) {
             if (source.subscriptions.none { SubscriptionEventKind.DYNAMIC in it.subscription.policy.enabledEvents }) continue
             val activeSession = connectedSession()
+            val poller = HeiboxPoller(
+                sourceKey = context.pluginId,
+                store = context.sourceStateStore,
+                prepareUpdate = { post, info -> preparePostUpdate(post, info, activeSession) },
+                updatePublisher = context.sourceUpdatePublisher,
+            )
             try {
                 poller.poll(source.publisher, config.maxPages) { cursor ->
                     publisherPosts(source.publisher.externalId, cursor, activeSession)

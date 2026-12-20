@@ -141,7 +141,7 @@ internal class HeiboxApi(
         val request = HttpRequest.newBuilder(uri)
             .timeout(timeout)
             .header("Accept", "application/json")
-            .header("User-Agent", "dynamic-bot-heibox/0.1.1")
+            .header("User-Agent", "dynamic-bot-heibox/0.2.0")
             .header("Origin", "https://www.xiaoheihe.cn")
             .header("Referer", "https://www.xiaoheihe.cn/")
         session?.let { request.header("Cookie", it.cookieHeader()) }

@@ -80,4 +80,25 @@ class HeiboxEmojisTest {
         assertTrue((0 until tile.width).any { x -> (0 until tile.height).any { y -> tile.getRGB(x, y) ushr 24 != 0 } })
         assertEquals(2, assertIs<ImageGridBlock>(payload.blocks[2]).images.size)
     }
+
+    @Test
+    fun `renders inline emojis across multiple interleaved article text blocks`(@TempDir directory: Path) {
+        val link = assertNotNull(parseHeiboxLink("https://www.xiaoheihe.cn/app/bbs/link/art101"))
+        val detail = unpackResponse(200, """{
+          "status":"ok","result":{"link":{"body":{
+            "link_id":"art101","link_style":101,"title":"文章标题","user":{"userid":4,"username":"作者"},
+            "text":"[{\"type\":\"html\",\"text\":\"<p>前半段[cube_喜欢]</p>\"},{\"type\":\"img\",\"url\":\"https://imgheybox1.max-c.com/p1.png\"},{\"type\":\"html\",\"text\":\"<p>后半段[cube_哭泣]</p>\"}]"
+          }}}
+        }""")
+        val update = HeiboxEmojis(directory).apply(parseLinkedPost(detail, link))
+        val payload = assertIs<DynamicPayload>(update.payload)
+        assertEquals(3, payload.blocks.size)
+        val first = assertIs<TextBlock>(payload.blocks[0]).content
+        assertEquals(listOf("前半段", "[cube_喜欢]"), first.nodes.map { it.text })
+        assertEquals(1, first.nodes.filterIsInstance<DynamicContentNodeEmoji>().size)
+        assertEquals(listOf("https://imgheybox1.max-c.com/p1.png"), assertIs<ImageGridBlock>(payload.blocks[1]).images.map { it.image.uri })
+        val second = assertIs<TextBlock>(payload.blocks[2]).content
+        assertEquals(listOf("后半段", "[cube_哭泣]"), second.nodes.map { it.text })
+        assertEquals(1, second.nodes.filterIsInstance<DynamicContentNodeEmoji>().size)
+    }
 }

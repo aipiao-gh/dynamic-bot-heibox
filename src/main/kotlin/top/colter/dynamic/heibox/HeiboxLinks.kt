@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import top.colter.dynamic.core.data.DynamicBlock
 import top.colter.dynamic.core.data.DynamicContent
 import top.colter.dynamic.core.data.DynamicPayload
 import top.colter.dynamic.core.data.ImageGridBlock
@@ -34,6 +35,8 @@ private val webPostPath = Regex("/app/(?:bbs|topic)/link/([A-Za-z0-9_-]{1,80})/?
 private const val APP_SHARE_PATH = "/v3/bbs/app/api/web/share"
 private const val MAX_BODY_LENGTH = 1800
 private const val MAX_IMAGES = 6
+private const val MAX_ARTICLE_IMAGES = 9
+private const val ARTICLE_LINK_STYLE = "101"
 
 internal fun heiboxPostUrl(id: String): String = "https://www.xiaoheihe.cn/app/bbs/link/$id"
 
@@ -110,19 +113,8 @@ internal fun parseLinkedPost(result: JsonObject, parsed: ParsedLink): SourceUpda
         name = user?.string("username", "nickname") ?: userId,
         avatar = MediaRef(mediaUrl(user?.string("avatar", "avartar")).orEmpty(), MediaKind.AVATAR),
     )
-    val content = HeiboxPreviewContent()
-    content.add(body["text"] ?: body["content"])
-    if (content.text().isBlank()) content.add(body["description"])
-    val title = body.string("title")?.let { HeiboxPreviewContent().apply { addText(it) }.text().take(200) }
-    val images = (content.images + listOf("imgs", "thumbs", "images").flatMap { key ->
-        (body[key] as? JsonArray)?.mapNotNull { image -> extractHeiboxImage(image) }.orEmpty()
-    }).distinct().take(MAX_IMAGES)
-    val text = content.text()
-    val blocks = buildList {
-        if (text.isNotBlank() && text != title) add(TextBlock(DynamicContent.text(text)))
-        if (images.isNotEmpty()) add(ImageGridBlock(images.map { ImageItem(MediaRef(it, MediaKind.IMAGE)) }))
-    }
-    if (title.isNullOrBlank() && blocks.isEmpty()) throw HeiboxRequestFailed("小黑盒未返回可预览的帖子内容")
+    val payload = parseHeiboxDetailPayload(body)
+        ?: throw HeiboxRequestFailed("小黑盒未返回可预览的帖子内容")
     val share = detail.obj("share_info")?.string("share_url", "url") ?: body.string("share_url")
     val link = share?.let(::parseHeiboxLink)?.takeIf { it.kind == LinkKinds.DYNAMIC }?.normalizedUrl ?: parsed.normalizedUrl
     return SourceUpdate(
@@ -130,8 +122,49 @@ internal fun parseLinkedPost(result: JsonObject, parsed: ParsedLink): SourceUpda
         publisher = publisher,
         occurredAtEpochSeconds = body.string("create_time", "create_at")?.toLongOrNull()?.coerceAtLeast(0) ?: 0,
         link = link,
-        payload = DynamicPayload(title = title, blocks = blocks),
+        payload = payload,
     )
+}
+
+internal fun isHeiboxArticle(body: JsonObject): Boolean {
+    if (body.string("link_style") == ARTICLE_LINK_STYLE) return true
+    return body["text"]?.let(::parseHeiboxContentArray)?.any { item ->
+        (item as? JsonObject)?.string("type")?.equals("html", ignoreCase = true) == true
+    } == true
+}
+
+internal fun parseArticlePayloadFromDetail(result: JsonObject, authorPrefix: String? = null): DynamicPayload? {
+    val detail = result.obj("link") ?: return null
+    val body = detail.obj("body") ?: detail
+    if (!isHeiboxArticle(body)) return null
+    return parseHeiboxDetailPayload(body, authorPrefix = authorPrefix)
+}
+
+private fun parseHeiboxDetailPayload(body: JsonObject, authorPrefix: String? = null): DynamicPayload? {
+    val article = isHeiboxArticle(body)
+    val content = HeiboxPreviewContent(
+        preserveOrder = article,
+        maxImages = if (article) MAX_ARTICLE_IMAGES else MAX_IMAGES,
+    )
+    content.add(body["text"] ?: body["content"])
+    if (!content.hasText()) content.add(body["description"])
+    val title = body.string("title")?.let {
+        HeiboxPreviewContent(preserveOrder = false, maxImages = 0).apply { addText(it) }.plainText().take(200)
+    }
+    val fallbackImages = listOf("imgs", "thumbs", "images").flatMap { key ->
+        (body[key] as? JsonArray)?.mapNotNull { image -> extractHeiboxImage(image) }.orEmpty()
+    }
+    val blocks = content.buildBlocks(title = title, fallbackImages = fallbackImages, authorPrefix = authorPrefix)
+    if (title.isNullOrBlank() && blocks.isEmpty()) return null
+    return DynamicPayload(title = title, blocks = blocks)
+}
+
+private fun parseHeiboxContentArray(node: JsonElement): JsonArray? = when (node) {
+    is JsonArray -> node
+    is JsonPrimitive -> node.contentOrNull?.takeIf { it.trimStart().startsWith("[") }?.let {
+        runCatching { Json.parseToJsonElement(it) as? JsonArray }.getOrNull()
+    }
+    else -> null
 }
 
 private fun extractHeiboxImage(node: JsonElement): String? = mediaUrl(when (node) {
@@ -140,15 +173,25 @@ private fun extractHeiboxImage(node: JsonElement): String? = mediaUrl(when (node
     else -> null
 })
 
-private class HeiboxPreviewContent {
+private class HeiboxPreviewContent(
+    private val preserveOrder: Boolean,
+    private val maxImages: Int,
+) {
+    private val blocks = mutableListOf<DynamicBlock>()
     private val buffer = StringBuilder()
+    private var totalTextLength = 0
+    private var truncated = false
     val images = linkedSetOf<String>()
 
-    fun text(): String = buffer.toString().trim().replace(Regex("\\n{3,}"), "\n\n")
+    fun plainText(): String = normalizeText(buffer.toString())
+
+    fun hasText(): Boolean = blocks.any { it is TextBlock } || buffer.isNotBlank()
 
     fun add(node: JsonElement?) {
+        if (truncated && preserveOrder) return
         when (node) {
             is JsonArray -> node.take(100).forEach { item ->
+                if (truncated && preserveOrder) return@forEach
                 if (item is JsonObject) {
                     val isMediaItem = item.string("type")?.lowercase() in setOf("img", "image", "video")
                     if (!isMediaItem) {
@@ -158,12 +201,12 @@ private class HeiboxPreviewContent {
                             if (buffer.length > before) append("\n")
                         }
                     }
-                    if (images.size < MAX_IMAGES) extractHeiboxImage(item)?.let(images::add)
+                    extractHeiboxImage(item)?.let(::addImage)
                 } else if (item is JsonPrimitive) item.contentOrNull?.let(::addText)
             }
             is JsonPrimitive -> {
                 val value = node.contentOrNull ?: return
-                val list = if (value.trimStart().startsWith("[")) runCatching { Json.parseToJsonElement(value) as? JsonArray }.getOrNull() else null
+                val list = parseHeiboxContentArray(node)
                 if (list != null) add(list) else addText(value)
             }
             else -> Unit
@@ -171,6 +214,7 @@ private class HeiboxPreviewContent {
     }
 
     fun addText(value: String) {
+        if (truncated) return
         if ('<' !in value) {
             append(value)
             return
@@ -198,9 +242,9 @@ private class HeiboxPreviewContent {
 
             override fun handleSimpleTag(tag: HTML.Tag, attributes: MutableAttributeSet, pos: Int) {
                 if (tag == HTML.Tag.BR) append("\n")
-                if (tag != HTML.Tag.IMG || emojiSpanDepth > 0 || appendEmoji(attributes) || images.size >= MAX_IMAGES) return
+                if (tag != HTML.Tag.IMG || emojiSpanDepth > 0 || appendEmoji(attributes)) return
                 val url = attributes.getAttribute("data-original") ?: attributes.getAttribute(HTML.Attribute.SRC)
-                mediaUrl(url?.toString())?.let(images::add)
+                mediaUrl(url?.toString())?.let(::addImage)
             }
 
             private fun appendEmoji(attributes: MutableAttributeSet): Boolean {
@@ -214,7 +258,81 @@ private class HeiboxPreviewContent {
         }, true)
     }
 
-    private fun append(value: String) {
-        buffer.append(stripHeiboxAttachmentPaths(value).take(MAX_BODY_LENGTH - buffer.length))
+    fun buildBlocks(title: String?, fallbackImages: List<String>, authorPrefix: String? = null): List<DynamicBlock> {
+        if (!preserveOrder) {
+            val text = normalizeText(buffer.toString())
+            val allImages = (images + fallbackImages).distinct().take(maxImages)
+            return buildList {
+                val body = listOfNotNull(authorPrefix, text.takeIf { it.isNotBlank() && it != title }).joinToString("\n")
+                if (body.isNotBlank()) add(TextBlock(DynamicContent.text(body)))
+                if (allImages.isNotEmpty()) add(ImageGridBlock(allImages.map { ImageItem(MediaRef(it, MediaKind.IMAGE)) }))
+            }
+        }
+        flushText()
+        if (truncated) {
+            val lastTextIndex = blocks.indexOfLast { it is TextBlock }
+            if (lastTextIndex >= 0) {
+                val last = blocks[lastTextIndex] as TextBlock
+                val text = last.content.plainText
+                if (!text.endsWith("...") && !text.endsWith("…")) {
+                    blocks[lastTextIndex] = TextBlock(DynamicContent.text("$text..."))
+                }
+            }
+        }
+        val textBlocks = blocks.filterIsInstance<TextBlock>()
+        if (textBlocks.size == 1 && textBlocks.single().content.plainText == title) {
+            blocks.removeAll { it is TextBlock }
+        }
+        if (authorPrefix != null) {
+            val firstTextIndex = blocks.indexOfFirst { it is TextBlock }
+            if (firstTextIndex == 0) {
+                val first = blocks[0] as TextBlock
+                blocks[0] = TextBlock(DynamicContent.text("$authorPrefix\n${first.content.plainText}"))
+            } else {
+                blocks.add(0, TextBlock(DynamicContent.text(authorPrefix)))
+            }
+        }
+        if (images.isEmpty()) {
+            val extraImages = fallbackImages.distinct().take(maxImages)
+            if (extraImages.isNotEmpty()) {
+                blocks.add(ImageGridBlock(extraImages.map { ImageItem(MediaRef(it, MediaKind.IMAGE)) }))
+            }
+        }
+        return blocks.toList()
     }
+
+    private fun addImage(url: String) {
+        if ((truncated && preserveOrder) || images.size >= maxImages || !images.add(url)) return
+        if (preserveOrder) {
+            flushText()
+            blocks.add(ImageGridBlock(listOf(ImageItem(MediaRef(url, MediaKind.IMAGE)))))
+        }
+    }
+
+    private fun flushText() {
+        val text = normalizeText(buffer.toString())
+        buffer.clear()
+        if (text.isNotEmpty()) blocks.add(TextBlock(DynamicContent.text(text)))
+    }
+
+    private fun append(value: String) {
+        if (truncated) return
+        val cleaned = stripHeiboxAttachmentPaths(value)
+        if (cleaned.isEmpty()) return
+        val remaining = MAX_BODY_LENGTH - totalTextLength
+        if (remaining <= 0) {
+            if (cleaned.isNotBlank()) truncated = true
+            return
+        }
+        if (cleaned.length > remaining) {
+            buffer.append(cleaned, 0, remaining)
+            totalTextLength += remaining
+            if (cleaned.substring(remaining).isNotBlank()) truncated = true
+        } else {
+            buffer.append(cleaned)
+            totalTextLength += cleaned.length
+        }
+    }
+
+    private fun normalizeText(value: String): String = value.trim().replace(Regex("\\n{3,}"), "\n\n")
 }
