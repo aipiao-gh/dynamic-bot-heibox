@@ -6,14 +6,14 @@ plugins {
 }
 
 group = "top.colter.dynamic"
-version = "0.2.0"
+version = "0.3.0"
 
 repositories {
     mavenCentral()
 }
 
 dependencies {
-    val core = "top.colter.dynamic:dynamic-bot-core:0.0.7"
+    val core = "top.colter.dynamic:dynamic-bot-core:0.0.9"
     compileOnly(core)
     compileOnly("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
     compileOnly("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")

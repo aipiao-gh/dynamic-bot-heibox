@@ -127,4 +127,31 @@ class HeiboxLinksTest {
         assertTrue(text.startsWith("作者 攻略君\n"))
         assertTrue(text.endsWith("..."))
     }
+
+    @Test
+    fun `recognizes game share and topic links and rejects ambiguous game urls`() {
+        val appShare = "【小黑盒】深岩银河 https://api.xiaoheihe.cn/game/share_game_detail?appid=bfd5698b13ec&game_type=pc&h_camp=game&h_src=YXBwX3NoYXJl。"
+        val webShare = "https://www.xiaoheihe.cn/game/share_game_detail?appid=bfd5698b13ec&game_type=pc&title=%E6%B7%B1%E5%B2%A9%E9%93%B6%E6%B2%B3"
+        val topicGame = "https://www.xiaoheihe.cn/app/topic/game/pc/bfd5698b13ec?from=share"
+
+        val parsedApp = assertNotNull(parseHeiboxLink(appShare))
+        assertEquals(HEIBOX_GAME_LINK_KIND, parsedApp.kind)
+        assertEquals("pc:bfd5698b13ec", parsedApp.targetId)
+        assertEquals("https://www.xiaoheihe.cn/app/topic/game/pc/bfd5698b13ec", parsedApp.normalizedUrl)
+        assertEquals(parsedApp.normalizedUrl, parseHeiboxLink(webShare)?.normalizedUrl)
+        assertEquals(parsedApp.normalizedUrl, parseHeiboxLink(topicGame)?.normalizedUrl)
+
+        val defaultType = assertNotNull(parseHeiboxLink("https://api.xiaoheihe.cn/game/share_game_detail?appid=548430"))
+        assertEquals("pc:548430", defaultType.targetId)
+
+        val consoleGame = assertNotNull(parseHeiboxLink("https://www.xiaoheihe.cn/app/topic/game/console/abc123"))
+        assertEquals("console:abc123", consoleGame.targetId)
+        val mobileGame = assertNotNull(parseHeiboxLink("https://api.xiaoheihe.cn/game/share_game_detail?appid=m1001&game_type=mobile"))
+        assertEquals("mobile:m1001", mobileGame.targetId)
+
+        assertNull(parseHeiboxLink("https://www.xiaoheihe.cn.evil.example/game/share_game_detail?appid=bfd5698b13ec"))
+        assertNull(parseHeiboxLink("https://api.xiaoheihe.cn/game/share_game_detail?appid=123&appid=456"))
+        assertNull(parseHeiboxLink("https://api.xiaoheihe.cn/game/share_game_detail?appid=123&game_type=pc&game_type=console"))
+        assertNull(parseHeiboxLink("https://www.xiaoheihe.cn/app/topic/game/pc"))
+    }
 }

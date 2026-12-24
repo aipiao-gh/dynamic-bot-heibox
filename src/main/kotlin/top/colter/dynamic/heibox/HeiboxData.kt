@@ -262,4 +262,4 @@ internal fun JsonObject.string(vararg names: String): String? = names.firstNotNu
 
 internal fun JsonObject.obj(vararg names: String): JsonObject? = names.firstNotNullOfOrNull { get(it) as? JsonObject }
 
-private fun JsonObject.array(vararg names: String): JsonArray? = names.firstNotNullOfOrNull { get(it) as? JsonArray }
+internal fun JsonObject.array(vararg names: String): JsonArray? = names.firstNotNullOfOrNull { get(it) as? JsonArray }

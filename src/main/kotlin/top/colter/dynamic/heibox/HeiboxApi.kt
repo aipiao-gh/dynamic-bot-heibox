@@ -46,6 +46,19 @@ internal class HeiboxApi(
         session,
     )
 
+    suspend fun gameDetail(gameType: String, appId: String, session: HeiboxSession?): JsonObject {
+        val normalizedType = gameType.lowercase()
+        val (path, params) = when (normalizedType) {
+            "console", "switch", "ns", "ps", "ps4", "ps5", "psn", "xbox" ->
+                "/game/console/get_game_detail/" to mapOf("appid" to appId, "platf" to normalizedType)
+            "mobile", "ios", "android" ->
+                "/game/mobile/get_game_detail/" to mapOf("appid" to appId, "platf" to normalizedType)
+            else ->
+                "/game/get_game_detail/" to mapOf("appid" to appId, "steam_appid" to appId)
+        }
+        return get(path, authorParams(session) + params, session)
+    }
+
     suspend fun authorProfile(userId: String, session: HeiboxSession?): PublisherInfo? {
         val path = "/bbs/app/profile/user/profile"
         val envelope = request(client, buildUri(path, authorParams(session) + ("userid" to userId), session, signed = true), session)
@@ -141,7 +154,7 @@ internal class HeiboxApi(
         val request = HttpRequest.newBuilder(uri)
             .timeout(timeout)
             .header("Accept", "application/json")
-            .header("User-Agent", "dynamic-bot-heibox/0.2.0")
+            .header("User-Agent", "dynamic-bot-heibox/0.3.0")
             .header("Origin", "https://www.xiaoheihe.cn")
             .header("Referer", "https://www.xiaoheihe.cn/")
         session?.let { request.header("Cookie", it.cookieHeader()) }

@@ -29,7 +29,13 @@ import top.colter.dynamic.core.link.LinkKinds
 import top.colter.dynamic.core.link.LinkResolution
 import top.colter.dynamic.core.link.LinkResolver
 import top.colter.dynamic.core.link.ParsedLink
+import top.colter.dynamic.core.plugin.MessageTemplateFieldDescriptor
+import top.colter.dynamic.core.plugin.MessageTemplateFieldGroup
+import top.colter.dynamic.core.plugin.MessageTemplateProvider
+import top.colter.dynamic.core.plugin.MessageTemplateSlotDescriptor
 import top.colter.dynamic.core.plugin.PluginContext
+import top.colter.dynamic.core.plugin.TemplatePurposes
+import top.colter.dynamic.core.plugin.TemplateTypes
 import top.colter.dynamic.core.plugin.PublisherLatestUpdateProvider
 import top.colter.dynamic.core.plugin.PublisherLatestUpdateRequest
 import top.colter.dynamic.core.plugin.PublisherLatestUpdateResult
@@ -61,8 +67,9 @@ public data class HeiboxConfig(
 }
 
 public class HeiboxPublisherPlugin : PublisherSourcePlugin, PublisherLookupPlugin, PublisherLoginProvider,
-    PublisherLatestUpdateProvider, LinkResolver, ConfigurablePlugin<HeiboxConfig> {
+    PublisherLatestUpdateProvider, LinkResolver, MessageTemplateProvider, ConfigurablePlugin<HeiboxConfig> {
     override val platformId = HEIBOX_PLATFORM
+    override val messageTemplates: List<MessageTemplateSlotDescriptor> = heiboxMessageTemplates()
     override val platformDescriptor = PlatformDescriptor.of(
         id = platformId.value,
         displayName = "小黑盒社区",
@@ -398,5 +405,73 @@ public class HeiboxPublisherPlugin : PublisherSourcePlugin, PublisherLookupPlugi
             min = min, max = max, numberKind = ConfigNumberKind.INTEGER,
             restartRequired = restart,
         )
+
+        fun heiboxMessageTemplates(): List<MessageTemplateSlotDescriptor> {
+            val common = listOf("name", "uid", "id", "link", "url")
+            val postFields = common + listOf("draw", "did", "title", "time", "content", "images", "links")
+            return listOf(
+                MessageTemplateSlotDescriptor(
+                    purpose = TemplatePurposes.SUBSCRIPTION,
+                    type = TemplateTypes.DYNAMIC,
+                    label = "帖子",
+                    description = "订阅作者或板块发布新帖时使用",
+                    defaultTemplate = "{draw}\n{name}@帖子\n{link}",
+                    fields = postFields + "atAll",
+                    allowMentionAll = true,
+                ),
+                MessageTemplateSlotDescriptor(
+                    purpose = TemplatePurposes.LINK_PARSING,
+                    type = TemplateTypes.DYNAMIC,
+                    label = "帖子",
+                    description = "解析小黑盒帖子或文章链接时使用",
+                    defaultTemplate = "{draw}",
+                    fields = postFields,
+                    allowMentionAll = false,
+                ),
+                MessageTemplateSlotDescriptor(
+                    purpose = TemplatePurposes.LINK_PARSING,
+                    type = TemplateTypes.USER,
+                    label = "用户",
+                    description = "解析小黑盒用户主页链接时使用",
+                    defaultTemplate = "{draw}",
+                    fields = common + listOf("draw", "cover", "title", "content"),
+                    allowMentionAll = false,
+                ),
+                MessageTemplateSlotDescriptor(
+                    purpose = TemplatePurposes.LINK_PARSING,
+                    type = HEIBOX_GAME_LINK_KIND,
+                    label = "游戏",
+                    description = "解析小黑盒 PC / 主机 / 手游详情页链接时使用",
+                    defaultTemplate = "{draw}",
+                    fields = listOf("draw", "cover", "title", "content", "name", "id", "link", "url"),
+                    extraFields = listOf(
+                        MessageTemplateFieldDescriptor("englishName", "英文名", MessageTemplateFieldGroup.CONTENT, "游戏英文或副标题", "Deep Rock Galactic"),
+                        MessageTemplateFieldDescriptor("score", "评分", MessageTemplateFieldGroup.STATS, "小黑盒评分", "9.6"),
+                        MessageTemplateFieldDescriptor("scoreCount", "评分人数", MessageTemplateFieldGroup.STATS, "评分人数", "10181"),
+                        MessageTemplateFieldDescriptor("price", "现价", MessageTemplateFieldGroup.STATS, "当前售价或免费", "￥32.4"),
+                        MessageTemplateFieldDescriptor("originalPrice", "原价", MessageTemplateFieldGroup.STATS, "折扣前原价", "￥108"),
+                        MessageTemplateFieldDescriptor("discount", "折扣", MessageTemplateFieldGroup.STATS, "折扣力度", "-70%"),
+                        MessageTemplateFieldDescriptor("lowestPrice", "史低状态", MessageTemplateFieldGroup.STATS, "新史低 / 平史低 / 史低价", "史低￥27"),
+                        MessageTemplateFieldDescriptor("priceDetail", "完整价格", MessageTemplateFieldGroup.CONTENT, "包含原价、折扣、史低与券后的完整价格文本", "￥32.4（原价 ￥108，-70%） · 史低￥27"),
+                        MessageTemplateFieldDescriptor("favorRate", "好评率", MessageTemplateFieldGroup.STATS, "全语言好评率", "97%"),
+                        MessageTemplateFieldDescriptor("releaseDate", "发售日期", MessageTemplateFieldGroup.CONTENT, "发售日期", "2020年05月13日"),
+                        MessageTemplateFieldDescriptor("developer", "开发商", MessageTemplateFieldGroup.IDENTITY, "开发商", "Ghost Ship Games"),
+                        MessageTemplateFieldDescriptor("publisher", "发行商", MessageTemplateFieldGroup.IDENTITY, "发行商", "Coffee Stain"),
+                        MessageTemplateFieldDescriptor("platforms", "平台", MessageTemplateFieldGroup.CONTENT, "支持的平台", "Steam / Xbox / PS4"),
+                        MessageTemplateFieldDescriptor("tags", "标签", MessageTemplateFieldGroup.CONTENT, "游戏标签列表", "中文 · 合作 · 射击"),
+                        MessageTemplateFieldDescriptor("intro", "简介", MessageTemplateFieldGroup.CONTENT, "游戏简介", "《深岩银河》是一款多人合作第一人称射击游戏。"),
+                    ),
+                    sampleValues = mapOf(
+                        "title" to "深岩银河",
+                        "name" to "深岩银河",
+                        "id" to "548430",
+                        "link" to "https://www.xiaoheihe.cn/app/topic/game/pc/548430",
+                        "url" to "https://www.xiaoheihe.cn/app/topic/game/pc/548430",
+                        "draw" to "【游戏详情卡片】",
+                    ),
+                    allowMentionAll = false,
+                ),
+            )
+        }
     }
 }

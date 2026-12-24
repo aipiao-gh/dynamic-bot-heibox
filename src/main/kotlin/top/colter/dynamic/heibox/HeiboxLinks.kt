@@ -32,13 +32,28 @@ import javax.swing.text.html.parser.ParserDelegator
 
 private val embeddedHttpUrl = Regex("""https?://[^\s<>"']+""", RegexOption.IGNORE_CASE)
 private val webPostPath = Regex("/app/(?:bbs|topic)/link/([A-Za-z0-9_-]{1,80})/?")
+private val webGamePath = Regex("/app/topic/game/([A-Za-z0-9_-]{1,20})/([A-Za-z0-9_-]{1,80})/?")
+private val gameTypePattern = Regex("[A-Za-z0-9_-]{1,20}")
+internal const val HEIBOX_GAME_LINK_KIND = "game"
 private const val APP_SHARE_PATH = "/v3/bbs/app/api/web/share"
+private const val GAME_SHARE_PATH = "/game/share_game_detail"
 private const val MAX_BODY_LENGTH = 1800
 private const val MAX_IMAGES = 6
 private const val MAX_ARTICLE_IMAGES = 9
 private const val ARTICLE_LINK_STYLE = "101"
 
 internal fun heiboxPostUrl(id: String): String = "https://www.xiaoheihe.cn/app/bbs/link/$id"
+
+internal fun heiboxGameUrl(gameType: String, appId: String): String =
+    "https://www.xiaoheihe.cn/app/topic/game/$gameType/$appId"
+
+internal fun parseHeiboxGameTarget(targetId: String): Pair<String, String>? {
+    val parts = targetId.split(':', limit = 2)
+    if (parts.size != 2) return null
+    val gameType = parts[0].lowercase().takeIf(gameTypePattern::matches) ?: return null
+    val appId = parts[1].takeIf(heiboxPostId::matches) ?: return null
+    return gameType to appId
+}
 
 internal fun parseHeiboxLink(input: String): ParsedLink? {
     // The test console can receive the full App share text. The chat pipeline passes a URL.
@@ -55,6 +70,23 @@ internal fun parseHeiboxLink(input: String): ParsedLink? {
                 "https://www.xiaoheihe.cn/app/user/profile/$id", url)
         }
         val path = uri.path.orEmpty().trimEnd('/')
+        when (host) {
+            "xiaoheihe.cn", "www.xiaoheihe.cn" -> {
+                webGamePath.matchEntire(path)?.let { match ->
+                    val gameType = match.groupValues[1].lowercase()
+                    val appId = match.groupValues[2]
+                    return@firstNotNullOfOrNull ParsedLink(
+                        HEIBOX_PLATFORM, HEIBOX_GAME_LINK_KIND, "$gameType:$appId", heiboxGameUrl(gameType, appId), url,
+                    )
+                }
+                if (path == GAME_SHARE_PATH) {
+                    return@firstNotNullOfOrNull uri.gameLink(url)
+                }
+            }
+            "api.xiaoheihe.cn" -> if (path == GAME_SHARE_PATH) {
+                return@firstNotNullOfOrNull uri.gameLink(url)
+            }
+        }
         val id = when (host) {
             "xiaoheihe.cn", "www.xiaoheihe.cn" -> {
                 webPostPath.matchEntire(path)?.groupValues?.get(1)
@@ -67,9 +99,29 @@ internal fun parseHeiboxLink(input: String): ParsedLink? {
     }
 }
 
-private fun URI.postId(): String? = rawQuery.orEmpty().split('&')
-    .filter { it.startsWith("link_id=") }.singleOrNull()?.substringAfter('=')
-    ?.let { URLDecoder.decode(it, Charsets.UTF_8) }?.takeIf(heiboxPostId::matches)
+private fun URI.gameLink(rawUrl: String): ParsedLink? {
+    val appId = singleQueryParam("appid", "steam_appid")?.takeIf(heiboxPostId::matches) ?: return null
+    val rawType = singleQueryParam("game_type")
+    if (rawType == null && hasQueryParam("game_type")) return null
+    val gameType = (rawType ?: "pc").lowercase().takeIf(gameTypePattern::matches) ?: return null
+    return ParsedLink(HEIBOX_PLATFORM, HEIBOX_GAME_LINK_KIND, "$gameType:$appId", heiboxGameUrl(gameType, appId), rawUrl)
+}
+
+private fun URI.hasQueryParam(name: String): Boolean =
+    rawQuery.orEmpty().split('&').any { it.startsWith("$name=") }
+
+private fun URI.singleQueryParam(vararg names: String): String? {
+    val pairs = rawQuery.orEmpty().split('&').filter(String::isNotEmpty)
+    for (name in names) {
+        val matches = pairs.filter { it.startsWith("$name=") }
+        if (matches.isEmpty()) continue
+        if (matches.size != 1) return null
+        return runCatching { URLDecoder.decode(matches[0].substringAfter('='), Charsets.UTF_8) }.getOrNull()
+    }
+    return null
+}
+
+private fun URI.postId(): String? = singleQueryParam("link_id")?.takeIf(heiboxPostId::matches)
 
 internal suspend fun resolveHeiboxLink(api: HeiboxApi, link: ParsedLink, session: HeiboxSession?, emojis: HeiboxEmojis): LinkResolution = try {
     when {
@@ -91,6 +143,19 @@ internal suspend fun resolveHeiboxLink(api: HeiboxApi, link: ParsedLink, session
         link.kind == LinkKinds.DYNAMIC && heiboxPostId.matches(link.targetId) -> {
             val update = parseLinkedPost(api.postDetail(link.targetId, session), link)
             LinkResolution.Dynamic(link, emojis.apply(update))
+        }
+        link.kind == HEIBOX_GAME_LINK_KIND -> {
+            val (gameType, appId) = parseHeiboxGameTarget(link.targetId)
+                ?: return LinkResolution.Failed(link, "无法识别这条小黑盒游戏链接")
+            val update = parseLinkedGame(api.gameDetail(gameType, appId, session), link, gameType, appId)
+            val applied = emojis.apply(update)
+            LinkResolution.Dynamic(
+                parsedLink = link,
+                update = applied,
+            ).withTemplate(
+                templateType = HEIBOX_GAME_LINK_KIND,
+                templateFields = applied.templateFields,
+            )
         }
         else -> LinkResolution.Failed(link, "无法识别这条小黑盒链接")
     }
